@@ -77,6 +77,7 @@ app.innerHTML = `
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/regions">地域別</a>
         <a href="#/data">実データ</a>
+        <a href="#/dashboard">動向ダッシュボード</a>
         <a href="#/sources">データソース</a>
         <a href="#/about">運用方針</a>
       </nav>
@@ -124,6 +125,7 @@ function renderHome(): void {
     ['論文・特許検索', '公式情報へのリンク', '#/papers'],
     ['ブックマーク', '気になる技術を保存（このブラウザ内）', '#/bookmarks'],
     ['地域別技術情報', '47都道府県の研究情報', '#/regions'],
+    ['動向ダッシュボード', '収録データの集計（研究費・論文・研究機関）', '#/dashboard'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
   ];
   for (const [title, text, href] of cards) {
@@ -410,43 +412,196 @@ async function renderResearchData(page: HTMLElement): Promise<void> {
   }
 }
 
+
+// ---- 共通: ブックマーク保存・CSV・集計 ----
+function saveBookmark(title: string, note: string, button: HTMLButtonElement): void {
+  const key = 'japan-tech-discovery:bookmarks';
+  const items = loadBookmarks();
+  if (items.some((x) => x.title === title)) { button.textContent = '保存済み'; return; }
+  items.unshift({ title, field: 'その他の先端技術', note });
+  localStorage.setItem(key, JSON.stringify(items));
+  button.textContent = '保存しました';
+}
+
+function bookmarkButton(title: string, note: string): HTMLButtonElement {
+  const button = el('button', 'button secondary', 'ブックマークに保存');
+  button.type = 'button';
+  button.addEventListener('click', () => saveBookmark(title, note, button));
+  return button;
+}
+
+function downloadCsv(filename: string, header: string[], rows: string[][]): void {
+  const esc = (v: string): string => `"${v.replace(/"/g, '""')}"`;
+  const csv = '﻿' + [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = el('a', '');
+  a.href = url; a.download = filename;
+  document.body.append(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function topCounts(values: string[], limit: number): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const v of values) { if (v) counts.set(v, (counts.get(v) ?? 0) + 1); }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+}
+
+function barList(title: string, entries: Array<[string, number]>, unit: string): HTMLElement {
+  const card = el('article', 'card');
+  card.append(el('h3', '', title));
+  const max = entries[0]?.[1] ?? 0;
+  for (const [label, value] of entries) {
+    const row = el('div', 'bar-row');
+    const bar = el('div', 'bar');
+    bar.style.width = max ? `${Math.max(2, Math.round((value / max) * 100))}%` : '0%';
+    const track = el('div', 'bar-track');
+    track.append(bar);
+    row.append(el('span', 'bar-label', label), track, el('span', 'bar-value', `${value.toLocaleString()}${unit}`));
+    card.append(row);
+  }
+  if (!entries.length) card.append(el('p', '', 'データなし'));
+  return card;
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+// ---- 動向ダッシュボード（収録済み実データの集計のみ） ----
+async function renderDashboard(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '技術動向ダッシュボード'),
+    el('p', 'lead', '収録済みの実データ（公式統計・Crossref論文メタデータ・Wikidata研究機関）を集計して表示します。集計は本サイト収録分の範囲であり、日本全体の総数ではありません。予測や新規性・性能の保証は行いません。'));
+  const status = el('p', '', 'データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  try {
+    const [research, institutions, paperParts, stats] = await Promise.all([
+      fetchJson<{ source: string; fetchedAt: string; series: Array<{ name: string; unit: string; points: Array<[number, number]> }> }>('data/research.json'),
+      fetchJson<{ source: string; fetchedAt: string; items: Array<[string, string, string, string, string]> }>('data/institutions.json'),
+      Promise.all([1, 2, 3, 4].map((i) => fetchJson<{ source: string; fetchedAt: string; items: Array<[string, string, number | null, string, string]> }>(`data/papers-${i}.json`))),
+      fetchJson<StatsData>('data/stats.json'),
+    ]);
+    const papers = paperParts.flatMap((x) => x.items);
+    status.textContent = `出典：${research.source}／Crossref API／Wikidata（各取得日：${research.fetchedAt}）／集計日：2026-12-21／確認状態：収録データからの算出`;
+    const cards = el('div', 'card-grid');
+    const stat = (value: string, label: string): HTMLElement => {
+      const c = el('article', 'card stat-card');
+      c.append(el('p', 'stat-value', value), el('p', 'stat-label', label));
+      return c;
+    };
+    cards.append(
+      stat(papers.length.toLocaleString(), '収録論文メタデータ（件）'),
+      stat(institutions.items.length.toLocaleString(), '収録研究機関（件）'),
+      stat(String(stats.indicators.length), '都道府県別 公式統計指標'),
+      stat(String(FIELDS.length), '技術分野'),
+    );
+    page.append(cards, el('h2', '', '科学技術研究費・研究者数（全国・公式統計）'));
+    const researchGrid = el('div', 'card-grid');
+    for (const series of research.series) {
+      const latest = series.points[series.points.length - 1];
+      const prev = series.points[series.points.length - 2];
+      const card = el('article', 'card');
+      card.append(el('h3', '', series.name));
+      if (latest) {
+        card.append(el('p', '', `最新：${latest[1].toLocaleString()}${series.unit}（${latest[0]}年度）`));
+        if (prev && prev[1] !== 0) {
+          const diff = latest[1] - prev[1];
+          const pct = (diff / prev[1]) * 100;
+          card.append(el('p', 'meta', `前年度比：${diff >= 0 ? '+' : ''}${diff.toLocaleString()}${series.unit}（${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%）※収録値からの算出`));
+        }
+      } else {
+        card.append(el('p', '', 'データなし'));
+      }
+      researchGrid.append(card);
+    }
+    page.append(researchGrid, el('h2', '', '収録論文・研究機関の内訳'));
+    const grid = el('div', 'card-grid');
+    grid.append(
+      barList('論文：出版年別（収録分）', topCounts(papers.map((x) => (x[2] === null ? '' : `${x[2]}年`)), 10), '件'),
+      barList('論文：出版社別 上位10（収録分）', topCounts(papers.map((x) => x[3]), 10), '件'),
+      barList('論文：掲載誌別 上位10（収録分）', topCounts(papers.map((x) => x[4]), 10), '件'),
+      barList('研究機関：種別 上位10（収録分）', topCounts(institutions.items.map((x) => x[1]), 10), '件'),
+    );
+    page.append(grid,
+      el('p', 'meta', '論文は所属にJapanを含む2024年以降のCrossrefメタデータの抽出収録、研究機関はWikidata登録分のため、分野・機関の網羅性や順位を表すものではありません。詳細検索は「実データ」ページで行えます。'));
+  } catch {
+    status.textContent = 'データの読み込みに失敗しました（未取得）。時間をおいて再読み込みしてください。';
+  }
+}
+
 // ---- 実データ（Wikidata 研究機関） ----
 async function renderInstitutionsData(page: HTMLElement): Promise<void> {
   page.append(el('h2', '', '日本の研究機関（Wikidata）'));
   const status = el('p', '', '研究機関データを読み込んでいます…');
   page.append(status);
   try {
-    const res = await fetch('data/institutions.json');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { source: string; sourceUrl: string; fetchedAt: string; license: string; note: string; items: Array<[string, string, string, string, string]> };
+    const data = await fetchJson<{ source: string; sourceUrl: string; fetchedAt: string; license: string; note: string; items: Array<[string, string, string, string, string]> }>('data/institutions.json');
     status.textContent = `出典：${data.source}（${data.sourceUrl}）／取得日：${data.fetchedAt}／利用条件：${data.license}／収録：${data.items.length.toLocaleString()}件。${data.note}`;
     const search = el('input', 'input');
     search.placeholder = '機関名・種別・所在地で検索';
     search.setAttribute('aria-label', '研究機関を検索');
+    const typeSelect = el('select', 'input');
+    typeSelect.setAttribute('aria-label', '種別で絞り込み');
+    const allOpt = el('option', '', '種別：すべて'); allOpt.value = '';
+    typeSelect.append(allOpt);
+    for (const [type, count] of topCounts(data.items.map((x) => x[1]), 100)) {
+      const opt = el('option', '', `${type}（${count.toLocaleString()}件）`);
+      opt.value = type;
+      typeSelect.append(opt);
+    }
+    const csvButton = el('button', 'button secondary', '絞り込み結果をCSVで保存');
+    csvButton.type = 'button';
+    const controls = el('div', 'row');
+    controls.append(search, typeSelect, csvButton);
     const count = el('p', 'meta');
     const list = el('div', 'card-grid');
-    page.append(search, count, list);
-    const draw = (): void => {
+    const pager = el('div', 'row');
+    page.append(controls, count, list, pager);
+    const PAGE_SIZE = 50;
+    let pageNo = 0;
+    const matched = (): Array<[string, string, string, string, string]> => {
       const q = search.value.trim().toLowerCase();
-      const matched = data.items.filter((it) => !q || it.join(' ').toLowerCase().includes(q));
-      count.textContent = `該当 ${matched.length.toLocaleString()}件（先頭100件を表示）`;
+      return data.items.filter((it) => (!q || it.join(' ').toLowerCase().includes(q)) && (!typeSelect.value || it[1] === typeSelect.value));
+    };
+    csvButton.addEventListener('click', () => {
+      downloadCsv('japan-tech-institutions.csv', ['機関名', '種別', '所在地', '設立年', '公式サイト', '出典', '取得日'],
+        matched().map((it) => [...it, data.source, data.fetchedAt]));
+    });
+    const draw = (): void => {
+      const rows = matched();
+      const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      pageNo = Math.min(pageNo, pages - 1);
+      count.textContent = `該当 ${rows.length.toLocaleString()}件（${pageNo + 1} / ${pages}ページ）`;
       list.replaceChildren();
-      for (const [name, type, hq, inception, website] of matched.slice(0, 100)) {
+      for (const [name, type, hq, inception, website] of rows.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE)) {
         const card = el('article', 'card');
         card.append(el('h3', '', name),
           el('p', 'meta', `種別：${type || 'データなし'}／所在地：${hq || 'データなし'}／設立：${inception ? `${inception}年` : 'データなし'}`));
+        const actions = el('div', 'row');
         if (website) {
           const link = el('a', 'button secondary', '公式サイトを開く');
           link.href = website;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
-          card.append(link);
+          actions.append(link);
         }
+        actions.append(bookmarkButton(name, website || `研究機関／${type}`));
+        card.append(actions);
         list.append(card);
       }
-      if (!matched.length) list.append(el('p', '', '該当する研究機関がありません。'));
+      if (!rows.length) list.append(el('p', '', '該当する研究機関がありません。'));
+      pager.replaceChildren();
+      const prev = el('button', 'button secondary', '前へ'); prev.type = 'button'; prev.disabled = pageNo === 0;
+      prev.addEventListener('click', () => { pageNo -= 1; draw(); });
+      const next = el('button', 'button secondary', '次へ'); next.type = 'button'; next.disabled = pageNo >= pages - 1;
+      next.addEventListener('click', () => { pageNo += 1; draw(); });
+      pager.append(prev, el('span', 'meta', `${pageNo + 1} / ${pages}ページ`), next);
     };
-    search.addEventListener('input', draw);
+    search.addEventListener('input', () => { pageNo = 0; draw(); });
+    typeSelect.addEventListener('change', () => { pageNo = 0; draw(); });
     draw();
   } catch {
     status.textContent = '研究機関データの読み込みに失敗しました（未取得）。';
@@ -459,36 +614,77 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
   const status = el('p', '', '論文データを読み込んでいます…');
   page.append(status);
   try {
-    const parts = await Promise.all(['data/papers-1.json', 'data/papers-2.json', 'data/papers-3.json', 'data/papers-4.json'].map(async (u) => {
-      const res = await fetch(u);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<{ source: string; fetchedAt: string; note: string; items: Array<[string, string, number | null, string, string]> }>;
-    }));
+    const parts = await Promise.all([1, 2, 3, 4].map((i) =>
+      fetchJson<{ source: string; fetchedAt: string; note: string; items: Array<[string, string, number | null, string, string]> }>(`data/papers-${i}.json`)));
     const items = parts.flatMap((p) => p.items);
     status.textContent = `出典：${parts[0]!.source}／取得日：${parts[0]!.fetchedAt}／収録：${items.length.toLocaleString()}件。${parts[0]!.note}`;
     const search = el('input', 'input');
     search.placeholder = '論文題名・出版社・掲載誌で検索';
     search.setAttribute('aria-label', '論文を検索');
+    const yearSelect = el('select', 'input');
+    yearSelect.setAttribute('aria-label', '出版年で絞り込み');
+    const allYear = el('option', '', '出版年：すべて'); allYear.value = '';
+    yearSelect.append(allYear);
+    for (const [year, count] of topCounts(items.map((x) => (x[2] === null ? '' : String(x[2]))), 50).sort((a, b) => Number(b[0]) - Number(a[0]))) {
+      const opt = el('option', '', `${year}年（${count.toLocaleString()}件）`);
+      opt.value = year;
+      yearSelect.append(opt);
+    }
+    const sortSelect = el('select', 'input');
+    sortSelect.setAttribute('aria-label', '並び順');
+    for (const [value, label] of [['new', '新しい順'], ['old', '古い順'], ['title', '題名順']] as const) {
+      const opt = el('option', '', label); opt.value = value; sortSelect.append(opt);
+    }
+    const csvButton = el('button', 'button secondary', '絞り込み結果をCSVで保存');
+    csvButton.type = 'button';
+    const controls = el('div', 'row');
+    controls.append(search, yearSelect, sortSelect, csvButton);
     const list = el('div', 'card-grid');
     const count = el('p', 'meta');
-    page.append(search, count, list);
-    const draw = (): void => {
+    const pager = el('div', 'row');
+    page.append(controls, count, list, pager);
+    const PAGE_SIZE = 50;
+    let pageNo = 0;
+    const matched = (): Array<[string, string, number | null, string, string]> => {
       const q = search.value.trim().toLowerCase();
-      const matched = items.filter((it) => !q || it.join(' ').toLowerCase().includes(q));
-      count.textContent = `該当 ${matched.length.toLocaleString()}件（先頭100件を表示）`;
+      const rows = items.filter((it) => (!q || it.join(' ').toLowerCase().includes(q)) && (!yearSelect.value || String(it[2]) === yearSelect.value));
+      if (sortSelect.value === 'old') rows.sort((a, b) => (a[2] ?? 0) - (b[2] ?? 0));
+      else if (sortSelect.value === 'title') rows.sort((a, b) => a[0].localeCompare(b[0]));
+      else rows.sort((a, b) => (b[2] ?? 0) - (a[2] ?? 0));
+      return rows;
+    };
+    csvButton.addEventListener('click', () => {
+      downloadCsv('japan-tech-papers.csv', ['論文題名', 'DOI', '出版年', '出版社', '掲載誌', '出典', '取得日'],
+        matched().map((it) => [it[0], it[1], it[2] === null ? '' : String(it[2]), it[3], it[4], parts[0]!.source, parts[0]!.fetchedAt]));
+    });
+    const draw = (): void => {
+      const rows = matched();
+      const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      pageNo = Math.min(pageNo, pages - 1);
+      count.textContent = `該当 ${rows.length.toLocaleString()}件（${pageNo + 1} / ${pages}ページ）`;
       list.replaceChildren();
-      for (const [title, doi, year, publisher, journal] of matched.slice(0, 100)) {
+      for (const [title, doi, year, publisher, journal] of rows.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE)) {
         const card = el('article', 'card');
         const link = el('a', 'button secondary', 'DOIで開く');
         link.href = `https://doi.org/${doi}`;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        card.append(el('h3', '', title), el('p', 'meta', `${year ?? '年未確認'}年／${publisher || '出版社未確認'}／${journal || '掲載誌未確認'}／DOI: ${doi}`), link);
+        const actions = el('div', 'row');
+        actions.append(link, bookmarkButton(title, `DOI: ${doi}`));
+        card.append(el('h3', '', title), el('p', 'meta', `${year ?? '年未確認'}年／${publisher || '出版社未確認'}／${journal || '掲載誌未確認'}／DOI: ${doi}`), actions);
         list.append(card);
       }
-      if (!matched.length) list.append(el('p', '', '該当する論文がありません。'));
+      if (!rows.length) list.append(el('p', '', '該当する論文がありません。'));
+      pager.replaceChildren();
+      const prev = el('button', 'button secondary', '前へ'); prev.type = 'button'; prev.disabled = pageNo === 0;
+      prev.addEventListener('click', () => { pageNo -= 1; draw(); });
+      const next = el('button', 'button secondary', '次へ'); next.type = 'button'; next.disabled = pageNo >= pages - 1;
+      next.addEventListener('click', () => { pageNo += 1; draw(); });
+      pager.append(prev, el('span', 'meta', `${pageNo + 1} / ${pages}ページ`), next);
     };
-    search.addEventListener('input', draw);
+    search.addEventListener('input', () => { pageNo = 0; draw(); });
+    yearSelect.addEventListener('change', () => { pageNo = 0; draw(); });
+    sortSelect.addEventListener('change', () => { pageNo = 0; draw(); });
     draw();
   } catch {
     status.textContent = '論文データの読み込みに失敗しました（未取得）。';
@@ -502,6 +698,7 @@ function route(): void {
   else if (hash.startsWith('#/papers')) renderPapers();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/regions')) void renderRegions();
+  else if (hash.startsWith('#/dashboard')) void renderDashboard();
   else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();

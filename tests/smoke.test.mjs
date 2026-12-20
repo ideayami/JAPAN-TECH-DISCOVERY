@@ -13,3 +13,10 @@ test('公的情報源リンクがある', () => {
 test('公開サイトにGit情報がない', () => {
   assert.doesNotMatch(main, /github/i);
 });
+test('動向ダッシュボードと検索強化がある', () => {
+  assert.match(main, /技術動向ダッシュボード/);
+  assert.match(main, /収録分/);
+  assert.match(main, /絞り込み結果をCSVで保存/);
+  assert.match(main, /ブックマークに保存/);
+  assert.match(main, /出版年で絞り込み/);
+});
