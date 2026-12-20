@@ -366,7 +366,91 @@ async function renderData(): Promise<void> {
   prefSelect.addEventListener('change', draw);
   search.addEventListener('input', draw);
   draw();
+  void renderResearchData(page);
+  void renderInstitutionsData(page);
   void renderPapersData(page);
+}
+
+// ---- 実データ（科学技術研究調査・全国系列） ----
+async function renderResearchData(page: HTMLElement): Promise<void> {
+  page.append(el('h2', '', '科学技術研究費・研究者数（全国）'));
+  const status = el('p', '', '全国系列を読み込んでいます…');
+  page.append(status);
+  try {
+    const res = await fetch('data/research.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { source: string; sourceUrl: string; fetchedAt: string; license: string; note: string; series: Array<{ code: string; name: string; unit: string; stat: string; points: Array<[number, number]> }> };
+    const total = data.series.reduce((s, x) => s + x.points.length, 0);
+    status.textContent = `出典：${data.source}（${data.sourceUrl}）／取得日：${data.fetchedAt}／利用条件：${data.license}／収録：${data.series.length}系列・${total.toLocaleString()}件。${data.note}`;
+    const grid = el('div', 'card-grid');
+    for (const s of data.series) {
+      const card = el('article', 'card');
+      const latest = s.points[s.points.length - 1];
+      const first = s.points[0];
+      card.append(el('h3', '', s.name),
+        el('p', '', latest ? `最新：${latest[1].toLocaleString()}${s.unit}（${latest[0]}年度）` : 'データなし'),
+        el('p', 'meta', `出典統計：${s.stat}／系列コード：${s.code}／対象：${first?.[0] ?? 'データなし'}〜${latest?.[0] ?? 'データなし'}年度・${s.points.length}件／確認状態：公式情報で確認`));
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      head.append(el('th', '', '年度'), el('th', '', `値（${s.unit}）`));
+      table.append(head);
+      for (const [year, value] of s.points.slice(-10)) {
+        const tr = el('tr', '');
+        tr.append(el('td', '', `${year}年度`), el('td', '', value.toLocaleString()));
+        table.append(tr);
+      }
+      const wrap = el('div', 'table-wrap');
+      wrap.append(table);
+      card.append(wrap);
+      grid.append(card);
+    }
+    page.append(grid);
+  } catch {
+    status.textContent = '全国系列の読み込みに失敗しました（未取得）。';
+  }
+}
+
+// ---- 実データ（Wikidata 研究機関） ----
+async function renderInstitutionsData(page: HTMLElement): Promise<void> {
+  page.append(el('h2', '', '日本の研究機関（Wikidata）'));
+  const status = el('p', '', '研究機関データを読み込んでいます…');
+  page.append(status);
+  try {
+    const res = await fetch('data/institutions.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { source: string; sourceUrl: string; fetchedAt: string; license: string; note: string; items: Array<[string, string, string, string, string]> };
+    status.textContent = `出典：${data.source}（${data.sourceUrl}）／取得日：${data.fetchedAt}／利用条件：${data.license}／収録：${data.items.length.toLocaleString()}件。${data.note}`;
+    const search = el('input', 'input');
+    search.placeholder = '機関名・種別・所在地で検索';
+    search.setAttribute('aria-label', '研究機関を検索');
+    const count = el('p', 'meta');
+    const list = el('div', 'card-grid');
+    page.append(search, count, list);
+    const draw = (): void => {
+      const q = search.value.trim().toLowerCase();
+      const matched = data.items.filter((it) => !q || it.join(' ').toLowerCase().includes(q));
+      count.textContent = `該当 ${matched.length.toLocaleString()}件（先頭100件を表示）`;
+      list.replaceChildren();
+      for (const [name, type, hq, inception, website] of matched.slice(0, 100)) {
+        const card = el('article', 'card');
+        card.append(el('h3', '', name),
+          el('p', 'meta', `種別：${type || 'データなし'}／所在地：${hq || 'データなし'}／設立：${inception ? `${inception}年` : 'データなし'}`));
+        if (website) {
+          const link = el('a', 'button secondary', '公式サイトを開く');
+          link.href = website;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          card.append(link);
+        }
+        list.append(card);
+      }
+      if (!matched.length) list.append(el('p', '', '該当する研究機関がありません。'));
+    };
+    search.addEventListener('input', draw);
+    draw();
+  } catch {
+    status.textContent = '研究機関データの読み込みに失敗しました（未取得）。';
+  }
 }
 
 // ---- 実データ（Crossref 論文メタデータ） ----
@@ -375,7 +459,7 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
   const status = el('p', '', '論文データを読み込んでいます…');
   page.append(status);
   try {
-    const parts = await Promise.all(['data/papers-1.json', 'data/papers-2.json'].map(async (u) => {
+    const parts = await Promise.all(['data/papers-1.json', 'data/papers-2.json', 'data/papers-3.json', 'data/papers-4.json'].map(async (u) => {
       const res = await fetch(u);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json() as Promise<{ source: string; fetchedAt: string; note: string; items: Array<[string, string, number | null, string, string]> }>;
