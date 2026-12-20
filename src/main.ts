@@ -33,6 +33,7 @@ app.innerHTML = `
         <a href="#/papers">論文・特許</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/regions">地域別</a>
+        <a href="#/data">実データ</a>
         <a href="#/sources">データソース</a>
         <a href="#/about">運用方針</a>
       </nav>
@@ -221,6 +222,133 @@ function renderAbout(): void {
   root.replaceChildren(page);
 }
 
+// ---- 実データ（統計ダッシュボード e-Stat） ----
+interface StatsIndicator { code: string; name: string; unit: string; stat: string; years: number[]; rows: Array<Array<number | null>> }
+interface StatsData { source: string; sourceUrl: string; fetchedAt: string; license: string; note: string; prefectures: string[]; indicators: StatsIndicator[] }
+
+async function renderData(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '実データ（公式統計）'), el('p', 'lead', '公式統計の実データを都道府県別・年次で表示します。値がない年・地域は「データなし」と表示し、0とは扱いません。'));
+  const status = el('p', '', 'データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  let data: StatsData;
+  try {
+    const res = await fetch('data/stats.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = (await res.json()) as StatsData;
+  } catch {
+    status.textContent = 'データの読み込みに失敗しました（未取得）。時間をおいて再読み込みしてください。';
+    return;
+  }
+  const total = data.indicators.reduce((sum, ind) => sum + ind.rows.flat().filter((v) => v !== null).length, 0);
+  status.textContent = `出典：${data.source}（${data.sourceUrl}）／取得日：${data.fetchedAt}／利用条件：${data.license}／収録：${data.indicators.length}指標・${total.toLocaleString()}件。${data.note}`;
+  const indSelect = el('select', 'input');
+  indSelect.setAttribute('aria-label', '指標を選択');
+  data.indicators.forEach((ind, i) => {
+    const opt = el('option', '', `${ind.name}（${ind.unit}）`);
+    opt.value = String(i);
+    indSelect.append(opt);
+  });
+  const prefSelect = el('select', 'input');
+  prefSelect.setAttribute('aria-label', '都道府県を選択');
+  data.prefectures.forEach((pref, i) => {
+    const opt = el('option', '', pref);
+    opt.value = String(i);
+    prefSelect.append(opt);
+  });
+  const search = el('input', 'input');
+  search.placeholder = '都道府県名で絞り込み';
+  search.setAttribute('aria-label', '都道府県名で絞り込み');
+  const controls = el('div', 'row');
+  controls.append(indSelect, prefSelect, search);
+  const meta = el('p', 'meta');
+  const latestWrap = el('div', 'table-wrap');
+  const seriesWrap = el('div', 'table-wrap');
+  page.append(controls, meta, el('h2', '', '最新値（都道府県別）'), latestWrap, el('h2', '', '推移（選択した都道府県）'), seriesWrap);
+  const fmt = (v: number | null): string => (v === null ? 'データなし' : v.toLocaleString());
+  const draw = (): void => {
+    const ind = data.indicators[Number(indSelect.value)] ?? data.indicators[0]!;
+    meta.textContent = `指標：${ind.name}／単位：${ind.unit}／出典統計：${ind.stat}／系列コード：${ind.code}／対象期間：${ind.years[0] ?? '未確認'}〜${ind.years[ind.years.length - 1] ?? '未確認'}年`;
+    const q = search.value.trim();
+    const latest = data.prefectures.map((pref, i) => {
+      let value: number | null = null;
+      let year: number | null = null;
+      (ind.rows[i] ?? []).forEach((v, j) => { if (v !== null) { value = v; year = ind.years[j] ?? null; } });
+      return { pref, value, year };
+    }).filter((r) => !q || r.pref.includes(q))
+      .sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
+    const table = el('table', 'data-table');
+    const head = el('tr', '');
+    ['都道府県', `最新値（${ind.unit}）`, '対象年'].forEach((h) => head.append(el('th', '', h)));
+    table.append(head);
+    for (const r of latest) {
+      const tr = el('tr', '');
+      tr.append(el('td', '', r.pref), el('td', '', fmt(r.value)), el('td', '', r.year === null ? 'データなし' : `${r.year}年`));
+      table.append(tr);
+    }
+    latestWrap.replaceChildren(table);
+    const pi = Number(prefSelect.value);
+    const stable = el('table', 'data-table');
+    const shead = el('tr', '');
+    shead.append(el('th', '', '年'), el('th', '', `${data.prefectures[pi]}（${ind.unit}）`));
+    stable.append(shead);
+    ind.years.forEach((year, j) => {
+      const tr = el('tr', '');
+      tr.append(el('td', '', `${year}年`), el('td', '', fmt(ind.rows[pi]?.[j] ?? null)));
+      stable.append(tr);
+    });
+    seriesWrap.replaceChildren(stable);
+  };
+  indSelect.addEventListener('change', draw);
+  prefSelect.addEventListener('change', draw);
+  search.addEventListener('input', draw);
+  draw();
+  void renderPapersData(page);
+}
+
+// ---- 実データ（Crossref 論文メタデータ） ----
+async function renderPapersData(page: HTMLElement): Promise<void> {
+  page.append(el('h2', '', '学術論文メタデータ（Crossref）'));
+  const status = el('p', '', '論文データを読み込んでいます…');
+  page.append(status);
+  try {
+    const parts = await Promise.all(['data/papers-1.json', 'data/papers-2.json'].map(async (u) => {
+      const res = await fetch(u);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<{ source: string; fetchedAt: string; note: string; items: Array<[string, string, number | null, string, string]> }>;
+    }));
+    const items = parts.flatMap((p) => p.items);
+    status.textContent = `出典：${parts[0]!.source}／取得日：${parts[0]!.fetchedAt}／収録：${items.length.toLocaleString()}件。${parts[0]!.note}`;
+    const search = el('input', 'input');
+    search.placeholder = '論文題名・出版社・掲載誌で検索';
+    search.setAttribute('aria-label', '論文を検索');
+    const list = el('div', 'card-grid');
+    const count = el('p', 'meta');
+    page.append(search, count, list);
+    const draw = (): void => {
+      const q = search.value.trim().toLowerCase();
+      const matched = items.filter((it) => !q || it.join(' ').toLowerCase().includes(q));
+      count.textContent = `該当 ${matched.length.toLocaleString()}件（先頭100件を表示）`;
+      list.replaceChildren();
+      for (const [title, doi, year, publisher, journal] of matched.slice(0, 100)) {
+        const card = el('article', 'card');
+        const link = el('a', 'button secondary', 'DOIで開く');
+        link.href = `https://doi.org/${doi}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        card.append(el('h3', '', title), el('p', 'meta', `${year ?? '年未確認'}年／${publisher || '出版社未確認'}／${journal || '掲載誌未確認'}／DOI: ${doi}`), link);
+        list.append(card);
+      }
+      if (!matched.length) list.append(el('p', '', '該当する論文がありません。'));
+    };
+    search.addEventListener('input', draw);
+    draw();
+  } catch {
+    status.textContent = '論文データの読み込みに失敗しました（未取得）。';
+  }
+}
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/search')) renderSearch();
@@ -228,6 +356,7 @@ function route(): void {
   else if (hash.startsWith('#/papers')) renderPapers();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();
   else renderHome();
