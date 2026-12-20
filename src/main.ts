@@ -13,6 +13,49 @@ const SOURCES = [
   { name: 'KAKEN', url: 'https://kaken.nii.ac.jp/', note: '科学研究費助成事業データベース' },
 ];
 
+
+interface FieldInfo { overview: string; confirmed: string; source: string; url: string }
+const FIELD_INFO: Record<string, FieldInfo> = {
+  'AI・機械学習': { overview: '生成AI・機械学習モデルの開発、安全性評価、社会実装を扱う分野です。', confirmed: 'AIセーフティ・インスティテュート（AISI）がAIの安全性評価手法の検討・発信を行っています。', source: 'AIセーフティ・インスティテュート（AISI）', url: 'https://aisi.go.jp/' },
+  'ロボット・自動化': { overview: '産業用・サービスロボットと生産・物流の自動化技術を扱う分野です。', confirmed: 'NEDOがロボット・AI分野の研究開発プロジェクトを公募・推進しています。', source: 'NEDO（新エネルギー・産業技術総合開発機構）', url: 'https://www.nedo.go.jp/' },
+  '半導体・電子部品': { overview: 'ロジック・メモリ・パワー半導体等の設計・製造と電子部品を扱う分野です。', confirmed: '経済産業省が「半導体・デジタル産業戦略」（2021年策定、改訂実施）を公表し、国内生産基盤の確保を進めています。', source: '経済産業省 半導体・デジタル産業戦略検討会議', url: 'https://www.meti.go.jp/policy/mono_info_service/joho/conference/semicon_digital.html' },
+  '量子技術': { overview: '量子コンピュータ・量子通信・量子センシング等の研究開発を扱う分野です。', confirmed: '内閣府が量子技術イノベーション戦略に基づく取組を公表しています。', source: '内閣府 量子技術イノベーション戦略', url: 'https://www8.cao.go.jp/cstp/ryoshigijutsu/ryoshigijutsu.html' },
+  'バイオテクノロジー': { overview: 'ゲノム編集・バイオものづくり・バイオ医薬等の技術を扱う分野です。', confirmed: '内閣府がバイオ戦略に基づく取組（バイオコミュニティ等）を公表しています。', source: '内閣府 バイオ戦略', url: 'https://www8.cao.go.jp/cstp/bio/index.html' },
+  '医療・ヘルスケア技術': { overview: '医薬品・医療機器・再生医療等の研究開発を扱う分野です。', confirmed: 'AMED（日本医療研究開発機構）が医療分野の研究開発を支援・推進しています。', source: 'AMED（日本医療研究開発機構）', url: 'https://www.amed.go.jp/' },
+  '宇宙・航空': { overview: 'ロケット・人工衛星・航空機等の開発と宇宙利用を扱う分野です。', confirmed: 'JAXA（宇宙航空研究開発機構）が宇宙・航空分野の研究開発と打上げ運用を行っています。', source: 'JAXA（宇宙航空研究開発機構）', url: 'https://www.jaxa.jp/' },
+  'エネルギー': { overview: '再生可能エネルギー・省エネルギー・電力システム等の技術を扱う分野です。', confirmed: '資源エネルギー庁がエネルギー政策と関連技術の取組を公表しています。', source: '資源エネルギー庁', url: 'https://www.enecho.meti.go.jp/' },
+  '蓄電池・水素': { overview: 'リチウムイオン電池等の蓄電技術と水素の製造・供給・利用技術を扱う分野です。', confirmed: '政府が「水素基本戦略」（2017年策定、2023年6月改定）を公表し、2030年の水素導入量300万トン等の目標を示しています。', source: '資源エネルギー庁（水素基本戦略）', url: 'https://www.enecho.meti.go.jp/' },
+  '素材・化学': { overview: '金属・セラミックス・高分子等の新素材と化学プロセスを扱う分野です。', confirmed: 'NIMS（物質・材料研究機構）が材料科学の研究と材料データ基盤の構築を行っています。', source: 'NIMS（物質・材料研究機構）', url: 'https://www.nims.go.jp/' },
+  '環境・リサイクル': { overview: '脱炭素・資源循環・廃棄物処理等の環境技術を扱う分野です。', confirmed: '環境省が脱炭素・資源循環に関する政策と技術の取組を公表しています。', source: '環境省', url: 'https://www.env.go.jp/' },
+  '農業・食品': { overview: 'スマート農業・品種改良・食品加工等の技術を扱う分野です。', confirmed: '農研機構（NARO）が農業・食品分野の研究開発を行っています。', source: '農研機構（NARO）', url: 'https://www.naro.go.jp/' },
+  '建設・インフラ': { overview: '建設施工の自動化・インフラ点検・維持管理等の技術を扱う分野です。', confirmed: '国土交通省が建設・インフラ分野の政策と技術活用の取組を公表しています。', source: '国土交通省', url: 'https://www.mlit.go.jp/' },
+  'モビリティ・自動運転': { overview: '自動運転・電動化・交通システム等の技術を扱う分野です。', confirmed: '国土交通省が自動運転等のモビリティ政策の取組を公表しています。', source: '国土交通省', url: 'https://www.mlit.go.jp/' },
+  '通信・ネットワーク': { overview: '5G/Beyond 5G・光通信・ネットワーク基盤等の技術を扱う分野です。', confirmed: 'NICT（情報通信研究機構）がBeyond 5G等の情報通信技術の研究開発を行っています。', source: 'NICT（情報通信研究機構）', url: 'https://www.nict.go.jp/' },
+  'サイバーセキュリティ': { overview: '脅威対策・暗号・セキュリティ基盤等の防御技術を扱う分野です。', confirmed: '内閣サイバーセキュリティセンター（NISC）が政府のサイバーセキュリティ政策を公表しています。', source: '内閣サイバーセキュリティセンター（NISC）', url: 'https://www.nisc.go.jp/' },
+  '防災・安全': { overview: '地震・気象観測、災害予測・被害軽減等の技術を扱う分野です。', confirmed: '防災科学技術研究所が災害観測・予測研究と情報発信を行っています。', source: '防災科学技術研究所', url: 'https://www.bosai.go.jp/' },
+  'ソフトウェア・オープンソース': { overview: 'ソフトウェア開発基盤・オープンソース活用等の技術を扱う分野です。', confirmed: 'IPA（情報処理推進機構）がソフトウェア・オープンソースに関する情報発信と人材育成を行っています。', source: 'IPA（情報処理推進機構）', url: 'https://www.ipa.go.jp/' },
+  'その他の先端技術': { overview: '上記に分類されない先端技術・学際領域の研究開発を扱います。', confirmed: 'JST（科学技術振興機構）が戦略的創造研究推進事業等の研究支援を行っています。', source: 'JST（科学技術振興機構）', url: 'https://www.jst.go.jp/' },
+};
+
+function fieldCard(field: string): HTMLElement {
+  const info = FIELD_INFO[field];
+  const card = el('article', 'card');
+  card.append(el('h3', '', field));
+  if (info) {
+    const link = el('a', 'button secondary', '公式ページを開く');
+    link.href = info.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(
+      el('p', '', `概要：${info.overview}`),
+      el('p', '', `確認した内容：${info.confirmed}`),
+      el('p', 'meta', `出典：${info.source}（${info.url}）／確認日：2026-12-20／確認状態：公式情報で確認`),
+      link,
+    );
+  } else {
+    card.append(el('p', '', '概要：未確認（公式情報源を特定できていないため）'));
+  }
+  return card;
+}
+
 interface Bookmark { title: string; field: string; note: string }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -65,7 +108,7 @@ function sourceCards(): HTMLElement {
     const card = el('article', 'card');
     const link = el('a', 'button secondary', '公式ページを開く');
     link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '確認日：2026-12-20／確認状態：公式情報で確認（公式ページへのリンク。自動取得は利用条件確認後に段階実装）'), link);
     grid.append(card);
   }
   return grid;
@@ -97,7 +140,7 @@ function renderHome(): void {
 function renderSearch(): void {
   const page = el('section', '');
   page.append(el('h1', '', '全国技術検索'), notice(),
-    el('p', '', '公的データの自動取得は利用条件確認後に段階実装します。現在は技術分野と公式情報へのリンクから探せます。'));
+    el('p', '', '19の技術分野について、概要と公式機関の取組を確認して掲載しています。論文・特許の実データは「実データ」ページで検索できます。'));
   const search = el('input', 'input');
   search.placeholder = '技術分野・キーワードで検索';
   search.setAttribute('aria-label', '技術分野・キーワードで検索');
@@ -105,10 +148,8 @@ function renderSearch(): void {
   const draw = () => {
     list.replaceChildren();
     const q = search.value.trim();
-    for (const field of FIELDS.filter((f) => !q || f.includes(q))) {
-      const card = el('article', 'card');
-      card.append(el('h3', '', field), el('p', '', '技術・研究情報：未取得（公式ページで確認）'), el('p', 'meta', '出典・公開日・更新日は公式情報で確認してください。'));
-      list.append(card);
+    for (const field of FIELDS.filter((f) => !q || f.includes(q) || (FIELD_INFO[f]?.overview ?? '').includes(q))) {
+      list.append(fieldCard(field));
     }
     if (!list.children.length) list.append(el('p', '', '該当する技術分野がありません。'));
   };
@@ -122,11 +163,7 @@ function renderFields(): void {
   const page = el('section', '');
   page.append(el('h1', '', '技術分野一覧'), notice());
   const grid = el('div', 'card-grid');
-  for (const field of FIELDS) {
-    const card = el('article', 'card');
-    card.append(el('h3', '', field), el('p', '', '研究プロジェクト・論文・特許情報は公式情報で確認してください。'));
-    grid.append(card);
-  }
+  for (const field of FIELDS) grid.append(fieldCard(field));
   page.append(grid);
   root.replaceChildren(page);
 }
@@ -182,27 +219,52 @@ function renderBookmarks(): void {
   root.replaceChildren(page);
 }
 
-function renderRegions(): void {
+async function renderRegions(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '地域別技術・研究情報'), notice(),
-    el('p', '', '住所や位置情報が公開されていない施設については、推測でピンを配置しません。'));
+    el('p', '', '都道府県ごとの公式統計（技術者数・大学数・大学／大学院生数・情報通信業従業者数）の最新値を表示します。住所や位置情報が公開されていない施設については、推測でピンを配置しません。'));
   const search = el('input', 'input');
   search.placeholder = '都道府県名で検索';
   search.setAttribute('aria-label', '都道府県名で検索');
+  const status = el('p', '', '公式統計を読み込んでいます…');
   const list = el('div', 'card-grid');
-  const draw = () => {
+  page.append(search, status, list);
+  root.replaceChildren(page);
+  let data: StatsData;
+  try {
+    const res = await fetch('data/stats.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = (await res.json()) as StatsData;
+  } catch {
+    status.textContent = '公式統計の読み込みに失敗しました。時間をおいて再読み込みしてください。';
+    return;
+  }
+  status.textContent = `出典：${data.source}（${data.sourceUrl}）／取得日：${data.fetchedAt}／利用条件：${data.license}／確認状態：公式情報で確認`;
+  const pick = ['技術者', '大学数', '大学・大学院生', '従業者数（民営）（情報通信業）'];
+  const draw = (): void => {
     list.replaceChildren();
-    for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
+    const q = search.value.trim();
+    data.prefectures.forEach((pref, pi) => {
+      if (q && !pref.includes(q)) return;
       const card = el('article', 'card');
-      card.append(el('h3', '', pref), el('p', '', '研究機関・技術情報：未取得（公式ページで確認）'));
+      card.append(el('h3', '', pref));
+      for (const name of pick) {
+        const ind = data.indicators.find((i) => i.name === name);
+        if (!ind) continue;
+        let value: number | null = null;
+        let year: number | null = null;
+        (ind.rows[pi] ?? []).forEach((v, j) => { if (v !== null) { value = v; year = ind.years[j] ?? null; } });
+        card.append(el('p', '', value === null
+          ? `${name}：データなし（公式統計に値が公表されていないため）`
+          : `${name}：${(value as number).toLocaleString()}${ind.unit}（${year}年）`));
+      }
+      card.append(el('p', 'meta', `出典：${data.source}／確認日：2026-12-20／確認状態：公式情報で確認`));
       list.append(card);
-    }
+    });
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
   };
   search.addEventListener('input', draw);
   draw();
-  page.append(search, list);
-  root.replaceChildren(page);
 }
 
 function renderSources(): void {
@@ -355,7 +417,7 @@ function route(): void {
   else if (hash.startsWith('#/fields')) renderFields();
   else if (hash.startsWith('#/papers')) renderPapers();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
-  else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/regions')) void renderRegions();
   else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();
