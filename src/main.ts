@@ -6,6 +6,7 @@ if (!app) throw new Error('#app が見つかりません');
 const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
 const FIELDS = ['AI・機械学習','ロボット・自動化','半導体・電子部品','量子技術','バイオテクノロジー','医療・ヘルスケア技術','宇宙・航空','エネルギー','蓄電池・水素','素材・化学','環境・リサイクル','農業・食品','建設・インフラ','モビリティ・自動運転','通信・ネットワーク','サイバーセキュリティ','防災・安全','ソフトウェア・オープンソース','その他の先端技術'];
 
+const PAPER_PARTS = [1, 2, 3, 4, 5, 6];
 const SOURCES = [
   { name: 'J-STAGE', url: 'https://www.jstage.jst.go.jp/', note: '科学技術情報発信・流通総合システム' },
   { name: 'CiNii Research', url: 'https://cir.nii.ac.jp/', note: '論文・研究データ検索' },
@@ -481,7 +482,7 @@ async function renderDashboard(): Promise<void> {
     const [research, institutions, paperParts, stats] = await Promise.all([
       fetchJson<{ source: string; fetchedAt: string; series: Array<{ name: string; unit: string; points: Array<[number, number]> }> }>('data/research.json'),
       fetchJson<{ source: string; fetchedAt: string; items: Array<[string, string, string, string, string]> }>('data/institutions.json'),
-      Promise.all([1, 2, 3, 4].map((i) => fetchJson<{ source: string; fetchedAt: string; items: Array<[string, string, number | null, string, string]> }>(`data/papers-${i}.json`))),
+      Promise.all(PAPER_PARTS.map((i) => fetchJson<{ source: string; fetchedAt: string; items: Array<[string, string, number | null, string, string]> }>(`data/papers-${i}.json`))),
       fetchJson<StatsData>('data/stats.json'),
     ]);
     const papers = paperParts.flatMap((x) => x.items);
@@ -614,10 +615,11 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
   const status = el('p', '', '論文データを読み込んでいます…');
   page.append(status);
   try {
-    const parts = await Promise.all([1, 2, 3, 4].map((i) =>
+    const parts = await Promise.all(PAPER_PARTS.map((i) =>
       fetchJson<{ source: string; fetchedAt: string; note: string; items: Array<[string, string, number | null, string, string]> }>(`data/papers-${i}.json`)));
     const items = parts.flatMap((p) => p.items);
-    status.textContent = `出典：${parts[0]!.source}／取得日：${parts[0]!.fetchedAt}／収録：${items.length.toLocaleString()}件。${parts[0]!.note}`;
+    const latestFetched = parts.map((p) => p.fetchedAt).sort().at(-1);
+    status.textContent = `出典：${parts[0]!.source}／最新取得日：${latestFetched}／収録：${items.length.toLocaleString()}件（2024年以降、2026年分は2026-12-21再取得）。論文本文は含みません。権利は各出版社・著者に帰属します。`;
     const search = el('input', 'input');
     search.placeholder = '論文題名・出版社・掲載誌で検索';
     search.setAttribute('aria-label', '論文を検索');
@@ -630,6 +632,15 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
       opt.value = year;
       yearSelect.append(opt);
     }
+    const publisherSelect = el('select', 'input');
+    publisherSelect.setAttribute('aria-label', '出版社で絞り込み');
+    const allPublisher = el('option', '', '出版社：すべて'); allPublisher.value = '';
+    publisherSelect.append(allPublisher);
+    for (const [publisher, count] of topCounts(items.map((x) => x[3]), 30)) {
+      const opt = el('option', '', `${publisher}（${count.toLocaleString()}件）`);
+      opt.value = publisher;
+      publisherSelect.append(opt);
+    }
     const sortSelect = el('select', 'input');
     sortSelect.setAttribute('aria-label', '並び順');
     for (const [value, label] of [['new', '新しい順'], ['old', '古い順'], ['title', '題名順']] as const) {
@@ -638,7 +649,7 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
     const csvButton = el('button', 'button secondary', '絞り込み結果をCSVで保存');
     csvButton.type = 'button';
     const controls = el('div', 'row');
-    controls.append(search, yearSelect, sortSelect, csvButton);
+    controls.append(search, yearSelect, publisherSelect, sortSelect, csvButton);
     const list = el('div', 'card-grid');
     const count = el('p', 'meta');
     const pager = el('div', 'row');
@@ -647,7 +658,7 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
     let pageNo = 0;
     const matched = (): Array<[string, string, number | null, string, string]> => {
       const q = search.value.trim().toLowerCase();
-      const rows = items.filter((it) => (!q || it.join(' ').toLowerCase().includes(q)) && (!yearSelect.value || String(it[2]) === yearSelect.value));
+      const rows = items.filter((it) => (!q || it.join(' ').toLowerCase().includes(q)) && (!yearSelect.value || String(it[2]) === yearSelect.value) && (!publisherSelect.value || it[3] === publisherSelect.value));
       if (sortSelect.value === 'old') rows.sort((a, b) => (a[2] ?? 0) - (b[2] ?? 0));
       else if (sortSelect.value === 'title') rows.sort((a, b) => a[0].localeCompare(b[0]));
       else rows.sort((a, b) => (b[2] ?? 0) - (a[2] ?? 0));
@@ -655,7 +666,7 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
     };
     csvButton.addEventListener('click', () => {
       downloadCsv('japan-tech-papers.csv', ['論文題名', 'DOI', '出版年', '出版社', '掲載誌', '出典', '取得日'],
-        matched().map((it) => [it[0], it[1], it[2] === null ? '' : String(it[2]), it[3], it[4], parts[0]!.source, parts[0]!.fetchedAt]));
+        matched().map((it) => [it[0], it[1], it[2] === null ? '' : String(it[2]), it[3], it[4], parts[0]!.source, latestFetched ?? '']));
     });
     const draw = (): void => {
       const rows = matched();
@@ -684,6 +695,7 @@ async function renderPapersData(page: HTMLElement): Promise<void> {
     };
     search.addEventListener('input', () => { pageNo = 0; draw(); });
     yearSelect.addEventListener('change', () => { pageNo = 0; draw(); });
+    publisherSelect.addEventListener('change', () => { pageNo = 0; draw(); });
     sortSelect.addEventListener('change', () => { pageNo = 0; draw(); });
     draw();
   } catch {

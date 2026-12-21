@@ -20,3 +20,8 @@ test('動向ダッシュボードと検索強化がある', () => {
   assert.match(main, /ブックマークに保存/);
   assert.match(main, /出版年で絞り込み/);
 });
+test('論文3000件と出版社絞り込みがある', () => {
+  assert.match(main, /PAPER_PARTS = \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(main, /出版社で絞り込み/);
+  assert.match(main, /2026年分は2026-12-21再取得/);
+});
